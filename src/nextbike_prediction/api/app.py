@@ -105,8 +105,7 @@ def get_recommendations(body: LocationRequest, db: Session = Depends(get_db)):
     """GPS-based: lat/lng → Top-5 station recommendations.
 
     Scores nearby stations by combining bike availability, historical reliability,
-    walking distance, and recent demand trend. Results are logged to the database
-    for future analytics and ML model training.
+    straight-line distance, and recent demand trend.
     """
     try:
         service = RecommendationService(db)
