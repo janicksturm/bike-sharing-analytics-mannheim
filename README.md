@@ -1,77 +1,81 @@
-# Spatial-Temporal Demand Modeling for Bike Sharing Systems
+# Bike-Sharing Analytics Mannheim
 
-This project focuses on modeling and visualizing the spatial-temporal demand for bike-sharing systems, specifically focused on the NextBike network in Mannheim. It combines an automated data pipeline, a REST API backend, and an interactive React dashboard to explore station status, occupancy, and distribution in real time.
+A data application for the Nextbike network in Mannheim. It collects station data every 30 minutes, stores the history in PostgreSQL, and serves station metrics and location-based recommendations through a REST API and a React dashboard.
+
+The recommendations are rule-based: stations are ranked by a transparent weighted score.
 
 ## Features
 
-- **Automated Data Pipeline**: A continuous background job that fetches live snapshot data every 30 minutes from the Mannheim Open Data portal and persists it to a PostgreSQL database.
-- **REST API**: A FastAPI backend that serves KPI metrics, station data, and station recommendations to the frontend via endpoints.
-- **Interactive Dashboard**: A React + TypeScript SPA with page-based routing (Status, Recommendation)
-- **Geospatial Visualization**: Interactive Leaflet maps to visualize station locations, bike availability, and occupancy rates.
-- **KPI Monitoring**: Real-time tracking of total bikes, available-to-rent count, empty stations, and average occupancy — with snapshot-over-snapshot deltas.
-- **Station Ranking**: A horizontal bar chart ranking stations by bike count with color-coded availability indicators.
-- **Station Recommendations**: GPS-based endpoint that scores nearby stations by combining bike availability, historical reliability, walking distance, and recent demand trend.
+- **Data pipeline**: Fetches and validates a snapshot every 30 minutes and persists it to PostgreSQL.
+- **REST API**: Serves KPIs, station data, and recommendations.
+- **KPI monitoring**: Total bikes, empty stations, and average occupancy, each compared with the previous snapshot.
+- **Maps**: Interactive Leaflet maps of the stations and recommendations.
+- **Station ranking**: Bar chart of the ten stations with the most bikes.
+- **Recommendations**: Top five nearby stations, based on GPS or a station selected on the map.
 
-### Screenshots
+## Screenshots
 
 ![Dashboard Status Page](assets/status-page-screenshot.png)
-*Dashboard Status Page*
+*Status page*
 
 ![Recommendation Page](assets/recommendation-page-screenshot.png)
-*Recommendation Page with selected Station and recommended Stations*
+*Recommendation page with a selected station and its recommended alternatives*
 
-## Data Source
+## Architecture
 
-The pipeline fetches live bike-sharing data from the **City of Mannheim Open Data Portal** via the [Opendatasoft](https://www.opendatasoft.com/) API:
+```mermaid
+flowchart LR
+    source[Mannheim \nOpen Data API] -->|every 30 min| pipeline[Python pipeline]
+    pipeline --> db[(PostgreSQL)]
+    db --> api[FastAPI]
+    api --> dashboard[React dashboard]
+```
 
-- **Dataset**: `free_bike_status` — real-time status of all NextBike stations in Mannheim
-- **Endpoint**: `https://mannheim.opendatasoft.com/api/explore/v2.1/catalog/datasets/free_bike_status/exports/json`
-- **Format**: JSON export containing station name, coordinates, number of bikes, free racks, and total rack capacity
-- **Update Frequency**: The pipeline polls this endpoint every **30 minutes** and stores a timestamped snapshot in the PostgreSQL database
+## How recommendations work
 
-The portal is publicly accessible and does not require authentication.
+Each candidate station must have at least one bike. Its score combines four components:
 
-## Installation
+| Component | Weight | Meaning |
+|---|---:|---|
+| Distance | 40% | Closer stations score higher (straight-line distance) |
+| Available bikes | 25% | More bikes score higher, with diminishing returns |
+| Trend | 25% | Change in bikes compared with a snapshot 60–90 minutes earlier |
+| Reliability | 10% | Stations that are rarely empty score higher |
 
-1. **Clone the repository**:
-   ```bash
-   git clone https://github.com/janicksturm/bike-sharing-analytics-mannheim.git
-   cd bike-sharing-analytics-mannheim
-   ```
+- **Reliability** uses the same hour of day on weekdays or weekends. With fewer than four observations in that slot, it falls back to the overall rate.
+- **Missing trend data** is treated as neutral.
+- **The search radius** starts at 800 m and widens to 1,500 m and 3,000 m if no station qualifies.
 
-2. **Install `uv`** (if not already installed):
-   ```bash
-   pip install uv
-   ```
 
-3. **Create a virtual environment and install dependencies**:
-   ```bash
-   uv sync
-   ```
+## Getting started
 
-4. **Install frontend dependencies**:
-   ```bash
-   cd dashboard
-   npm install
-   ```
+### Docker
 
-## Usage
+Requires Docker with Docker Compose.
 
-### 4. Docker
+```bash
+git clone https://github.com/janicksturm/bike-sharing-analytics-mannheim.git
+cd bike-sharing-analytics-mannheim
+docker compose up -d --build
+```
 
-The recommended way to run the full stack is with **Docker Compose**. This spins up four isolated containers (postgres, pipeline, API, dashboard).
+- Dashboard: `http://localhost:3000`
+- API: `http://localhost:8000`
 
-1. **Start all services**:
-   ```bash
-   docker compose up -d --build
-   ```
+The pipeline creates the database tables and fetches the first snapshot on startup, so data may take a moment to appear. Stop the services with `docker compose down`.
 
-2. **Access the application**:
-   - **Dashboard**: `http://localhost:3000`
-   - **API**: `http://localhost:8000`
-   - *(The pipeline and PostgreSQL database run automatically in the background)*
+## Data source
 
-3. **Stop the services**:
-   ```bash
-   docker compose down
-   ```
+Data comes from the `free_bike_status` dataset on the [City of Mannheim Open Data Portal](https://mannheim.opendatasoft.com/explore/dataset/free_bike_status/), provided through a public [Opendatasoft](https://www.opendatasoft.com/) API without authentication.
+
+## Limitations
+
+- Snapshots are 30 minutes apart, so shorter-term changes are not captured.
+- The score weights are chosen by hand and have not been evaluated against real trips.
+- The setup is intended for local use: API URLs and development database credentials are hardcoded.
+
+## Future work
+
+- **Availability forecasting**: Use the collected history to predict whether a station will still have bikes in about 30 minutes. The model will be tested on more recent data than it was trained on and compared with a simple baseline that assumes availability stays the same.
+- **Forecast-based recommendations**: If the forecast beats the baseline, include the predicted availability in the recommendation score.
+- **Mobile app**: Potentially offer the recommendations as a mobile app, starting with an installable progressive web app (PWA) based on the existing dashboard.
